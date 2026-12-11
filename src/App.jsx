@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import "./App.css";
 
 const obrasIniciales = [
@@ -65,7 +65,7 @@ const obrasIniciales = [
   },
 ];
 
-const categorias = ["Todas", "Pintura", "Digital", "Fotografía"];
+
 
 
 function App() {
@@ -81,6 +81,9 @@ function App() {
   const [mostrarEdicionPerfil, setMostrarEdicionPerfil] = useState(false);
   const [perfilesArtistas, setPerfilesArtistas] = useState({});
   const [mostrarRegistro, setMostrarRegistro] = useState(false);
+  const [categorias, setCategorias] = useState(["Todas"]);
+  const [cargandoObras, setCargandoObras] = useState(true);
+  const [errorObras, setErrorObras] = useState("");
 
   // HU02 - Inicio de sesión
   const [mostrarLogin, setMostrarLogin] = useState(false);
@@ -90,20 +93,27 @@ function App() {
     password: "",
   });
 
-  const [usuariosRegistrados, setUsuariosRegistrados] = useState([]);
+
 
   const [errorLogin, setErrorLogin] = useState("");
   const [mensajeLogin, setMensajeLogin] = useState("");
 
-  const [usuarioActivo, setUsuarioActivo] = useState(null);
+  const [usuarioActivo, setUsuarioActivo] = useState(() => {
+    const usuarioGuardado = localStorage.getItem("usuarioActivo");
+    return usuarioGuardado ? JSON.parse(usuarioGuardado) : null;
+  });
+
 
 
   const [nuevoUsuario, setNuevoUsuario] = useState({
     nombre: "",
+    apellido: "",
     correo: "",
     password: "",
     confirmarPassword: "",
+    tipoUsuario: "ARTISTA",
   });
+
 
   const [mensajeRegistro, setMensajeRegistro] = useState("");
   const [errorRegistro, setErrorRegistro] = useState("");
@@ -114,7 +124,9 @@ function App() {
     foto: "",
   });
 
-  const registrarUsuario = (e) => {
+
+  // REGISTRAR USUARIO EN SQL SERVER
+  const registrarUsuario = async (e) => {
     e.preventDefault();
 
     setErrorRegistro("");
@@ -122,73 +134,112 @@ function App() {
 
     if (
       !nuevoUsuario.nombre.trim() ||
+      !nuevoUsuario.apellido.trim() ||
       !nuevoUsuario.correo.trim() ||
-      !nuevoUsuario.password.trim()
+      !nuevoUsuario.password ||
+      !nuevoUsuario.confirmarPassword
     ) {
       setErrorRegistro("Completa todos los campos obligatorios.");
       return;
     }
 
-    const validarCorreo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!validarCorreo.test(nuevoUsuario.correo)) {
-      setErrorRegistro("Ingresa un correo electrónico válido.");
+    if (nuevoUsuario.password !== nuevoUsuario.confirmarPassword) {
+      setErrorRegistro("Las contraseñas no coinciden.");
       return;
     }
 
-    setUsuariosRegistrados((actuales) => [
-      ...actuales,
-      {
-        nombre: nuevoUsuario.nombre.trim(),
-        correo: nuevoUsuario.correo.trim().toLowerCase(),
-        password: nuevoUsuario.password,
-      },
-    ]);
+    try {
+      const respuesta = await fetch("http://localhost:3000/registro", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(nuevoUsuario),
+      });
 
-    setMensajeRegistro("¡Registro exitoso! Tu cuenta ha sido creada.");
+      const resultado = await respuesta.json();
 
-    setNuevoUsuario({
-      nombre: "",
-      correo: "",
-      password: "",
-      confirmarPassword: "",
-    });
+      if (!respuesta.ok) {
+        throw new Error(resultado.mensaje || "No se pudo registrar.");
+      }
+
+      setMensajeRegistro(resultado.mensaje);
+
+      setNuevoUsuario({
+        nombre: "",
+        apellido: "",
+        correo: "",
+        password: "",
+        confirmarPassword: "",
+        tipoUsuario: "ARTISTA",
+      });
+
+    } catch (error) {
+      setErrorRegistro(error.message);
+    }
   };
 
-  const iniciarSesion = (e) => {
+
+  // INICIAR SESIÓN DESDE SQL SERVER
+  const iniciarSesion = async (e) => {
     e.preventDefault();
 
     setErrorLogin("");
     setMensajeLogin("");
 
-    const correoIngresado = credencialesLogin.correo
-      .trim()
-      .toLowerCase();
+    try {
+      const respuesta = await fetch("http://localhost:3000/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(credencialesLogin),
+      });
 
-    const usuarioEncontrado = usuariosRegistrados.find(
-      (usuario) =>
-        usuario.correo === correoIngresado &&
-        usuario.password === credencialesLogin.password
-    );
+      const resultado = await respuesta.json();
 
-    if (!usuarioEncontrado) {
-      setErrorLogin("Correo o contraseña incorrectos.");
-      return;
+      if (!respuesta.ok) {
+        throw new Error(resultado.mensaje || "No se pudo iniciar sesión.");
+      }
+
+      localStorage.setItem("usuarioActivo", JSON.stringify(resultado.usuario));
+      setUsuarioActivo(resultado.usuario);
+
+      setMostrarLogin(false);
+
+      setMensajeLogin(
+        `¡Bienvenido/a, ${resultado.usuario.nombre}!`
+      );
+
+      setCredencialesLogin({
+        correo: "",
+        password: "",
+      });
+
+    } catch (error) {
+      setErrorLogin(error.message);
     }
+  };
 
-    setUsuarioActivo(usuarioEncontrado);
 
+
+  // CERRAR SESIÓN
+  const cerrarSesion = () => {
+    localStorage.removeItem("usuarioActivo");
+
+    setUsuarioActivo(null);
+    setMensajeLogin("");
+    setErrorLogin("");
     setMostrarLogin(false);
-
-    setMensajeLogin(
-      `¡Bienvenido/a, ${usuarioEncontrado.nombre}!`
-    );
+    setMostrarRegistro(false);
 
     setCredencialesLogin({
       correo: "",
       password: "",
     });
   };
+
+
   const obrasFiltradas = obras.filter((obra) => {
     const coincideCategoria =
       categoriaActiva === "Todas" || obra.categoria === categoriaActiva;
@@ -231,72 +282,41 @@ function App() {
     });
   };
 
-// FAVORITOS
-const alternarFavorito = (id) => {
-  setFavoritos((actual) =>
-    actual.includes(id)
-      ? actual.filter((favorito) => favorito !== id)
-      : [...actual, id]
-  );
-};
-
-// AGRUPAR CARRITO
-const carritoAgrupado = carrito.reduce((grupos, obra) => {
-  const existente = grupos.find((item) => item.id === obra.id);
-
-  if (existente) {
-    existente.cantidadCarrito += 1;
-  } else {
-    grupos.push({
-      ...obra,
-      cantidadCarrito: 1,
-    });
-  }
-
-  return grupos;
-}, []);
-
-// TOTAL DEL CARRITO
-const total = carritoAgrupado.reduce(
-  (suma, obra) => suma + obra.precio * obra.cantidadCarrito,
-  0
-);
-
-// FORMULARIO DE PUBLICACIÓN
-const [mostrarFormulario, setMostrarFormulario] = useState(false);
-
-const [nuevaObra, setNuevaObra] = useState({
-  titulo: "",
-  artista: "",
-  categoria: "Pintura",
-  precio: "",
-  imagen: "",
-  descripcion: "",
-  licencia: "Uso personal",
-  cantidad: "",
-});
-
-// PUBLICAR OBRA
-const publicarObra = (e) => {
-  e.preventDefault();
-
-  const obraPublicada = {
-    id: Date.now(),
-    titulo: nuevaObra.titulo,
-    artista: usuarioActivo.nombre,
-    categoria: nuevaObra.categoria,
-    precio: Number(nuevaObra.precio),
-    imagen:
-      nuevaObra.imagen ||
-      "https://images.unsplash.com/photo-1549490349-8643362247b5?auto=format&fit=crop&w=900&q=85",
-    descripcion: nuevaObra.descripcion,
-    licencia: nuevaObra.licencia,
-    cantidad: Number(nuevaObra.cantidad),
+  // FAVORITOS
+  const alternarFavorito = (id) => {
+    setFavoritos((actual) =>
+      actual.includes(id)
+        ? actual.filter((favorito) => favorito !== id)
+        : [...actual, id]
+    );
   };
 
-  setObras((actuales) => [obraPublicada, ...actuales]);
+  // AGRUPAR CARRITO
+  const carritoAgrupado = carrito.reduce((grupos, obra) => {
+    const existente = grupos.find((item) => item.id === obra.id);
 
-  setNuevaObra({
+    if (existente) {
+      existente.cantidadCarrito += 1;
+    } else {
+      grupos.push({
+        ...obra,
+        cantidadCarrito: 1,
+      });
+    }
+
+    return grupos;
+  }, []);
+
+  // TOTAL DEL CARRITO
+  const total = carritoAgrupado.reduce(
+    (suma, obra) => suma + obra.precio * obra.cantidadCarrito,
+    0
+  );
+
+  // FORMULARIO DE PUBLICACIÓN
+  const [mostrarFormulario, setMostrarFormulario] = useState(false);
+
+  const [nuevaObra, setNuevaObra] = useState({
     titulo: "",
     artista: "",
     categoria: "Pintura",
@@ -307,60 +327,138 @@ const publicarObra = (e) => {
     cantidad: "",
   });
 
-  setCategoriaActiva("Todas");
-  setBusqueda("");
-  setMostrarFormulario(false);
 
-  alert("¡Tu obra se publicó correctamente!");
-};
+  // PUBLICAR OBRA EN SQL SERVER
+  const publicarObra = async (e) => {
+    e.preventDefault();
 
-// FINALIZAR COMPRA
-const finalizarCompra = () => {
-  if (carrito.length === 0) {
-    alert("Tu carrito está vacío.");
-    return;
-  }
+    try {
+      const datosObra = {
+        titulo: nuevaObra.titulo.trim(),
+        descripcion: nuevaObra.descripcion || "",
+        categoria: nuevaObra.categoria,
+        precio: Number(nuevaObra.precio),
+        cantidad: Number(nuevaObra.cantidad),
+        // imagen: nuevaObra.imagen || null,
+        imagen: "https://images.unsplash.com/photo-1549490349-8643362247b5?auto=format&fit=crop&w=900&q=85",
+        licencia: nuevaObra.licencia
+      };
 
-  // Verificar stock antes de comprar
-  const stockInsuficiente = carritoAgrupado.some((itemCarrito) => {
-    const obraOriginal = obras.find(
-      (obra) => obra.id === itemCarrito.id
-    );
+      // Enviar la publicación al backend
+      const respuesta = await fetch("http://localhost:3000/obras", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(datosObra)
+      });
 
-    return (
-      !obraOriginal ||
-      obraOriginal.cantidad < itemCarrito.cantidadCarrito
-    );
-  });
+      const resultado = await respuesta.json();
 
-  if (stockInsuficiente) {
-    alert("No hay suficiente stock para completar la compra.");
-    return;
-  }
-
-  // DESCONTAR STOCK
-  setObras((actuales) =>
-    actuales.map((obra) => {
-      const comprada = carritoAgrupado.find(
-        (item) => item.id === obra.id
-      );
-
-      if (!comprada) {
-        return obra;
+      if (!respuesta.ok) {
+        throw new Error(resultado.mensaje || "No se pudo publicar la obra.");
       }
 
-      return {
-        ...obra,
-        cantidad: obra.cantidad - comprada.cantidadCarrito,
-      };
-    })
-  );
+      // Consultar nuevamente las obras desde SQL Server
+      const respuestaObras = await fetch("http://localhost:3000/obras");
 
-  alert("¡Compra simulada exitosamente! El stock ha sido actualizado.");
+      if (!respuestaObras.ok) {
+        throw new Error("La obra se guardó, pero no se pudo actualizar el catálogo.");
+      }
 
-  setCarrito([]);
-  setMostrarCarrito(false);
-};
+      const obrasBD = await respuestaObras.json();
+
+      // Adaptar los campos de SQL Server al formato de React
+
+      const obrasActualizadas = obrasBD.map((obra) => ({
+        id: obra.IdObra,
+        titulo: obra.Titulo,
+        artista: obra.Artista,
+        categoria: obra.Categoria,
+        precio: Number(obra.Precio),
+        imagen: obra.Imagen || "https://images.unsplash.com/photo-1549490349-8643362247b5?auto=format&fit=crop&w=900&q=85",
+        descripcion: obra.Descripcion || "",
+        cantidad: Number(obra.Cantidad),
+        licencia: obra.Licencia || "Sin licencia",
+        descripcionLicencia: obra.DescripcionLicencia || "",
+        condicionesUso: obra.CondicionesUso || "",
+        precioLicencia: Number(obra.PrecioLicencia ?? 0)
+      }));
+
+
+      setObras(obrasActualizadas);
+
+      setNuevaObra({
+        titulo: "",
+        artista: "",
+        categoria: "Pintura",
+        precio: "",
+        imagen: "",
+        descripcion: "",
+        licencia: "Uso personal",
+        cantidad: ""
+      });
+
+      setCategoriaActiva("Todas");
+      setBusqueda("");
+      setMostrarFormulario(false);
+
+      alert("¡Obra y licencia guardadas correctamente en SQL Server!");
+
+    } catch (error) {
+      console.error("Error al publicar:", error);
+      alert(error.message);
+    }
+  };
+
+
+  // FINALIZAR COMPRA
+  const finalizarCompra = () => {
+    if (carrito.length === 0) {
+      alert("Tu carrito está vacío.");
+      return;
+    }
+
+    // Verificar stock antes de comprar
+    const stockInsuficiente = carritoAgrupado.some((itemCarrito) => {
+      const obraOriginal = obras.find(
+        (obra) => obra.id === itemCarrito.id
+      );
+
+      return (
+        !obraOriginal ||
+        obraOriginal.cantidad < itemCarrito.cantidadCarrito
+      );
+    });
+
+    if (stockInsuficiente) {
+      alert("No hay suficiente stock para completar la compra.");
+      return;
+    }
+
+    // DESCONTAR STOCK
+    setObras((actuales) =>
+      actuales.map((obra) => {
+        const comprada = carritoAgrupado.find(
+          (item) => item.id === obra.id
+        );
+
+        if (!comprada) {
+          return obra;
+        }
+
+        return {
+          ...obra,
+          cantidad: obra.cantidad - comprada.cantidadCarrito,
+        };
+      })
+    );
+
+    alert("¡Compra simulada exitosamente! El stock ha sido actualizado.");
+
+    setCarrito([]);
+    setMostrarCarrito(false);
+  };
 
 
 
@@ -382,7 +480,9 @@ const finalizarCompra = () => {
           <a href="#artistas">Artistas</a>
         </nav>
 
+
         <div className="header-actions">
+
           {usuarioActivo && (
             <button
               className="publish-button"
@@ -391,6 +491,7 @@ const finalizarCompra = () => {
               + Publicar obra
             </button>
           )}
+
           <button
             className="icon-button"
             onClick={() => setMostrarCarrito(!mostrarCarrito)}
@@ -400,9 +501,18 @@ const finalizarCompra = () => {
           </button>
 
           {usuarioActivo ? (
-            <button className="login-button">
-              Hola, {usuarioActivo.nombre}
-            </button>
+            <>
+              <button className="login-button">
+                Hola, {usuarioActivo.nombre}
+              </button>
+
+              <button
+                className="login-button"
+                onClick={cerrarSesion}
+              >
+                Cerrar sesión
+              </button>
+            </>
           ) : (
             <button
               className="login-button"
@@ -533,9 +643,10 @@ const finalizarCompra = () => {
             <h2>Crear una cuenta</h2>
             <p>Únete y descubre un espacio para la creatividad.</p>
 
+
             <form className="register-form" onSubmit={registrarUsuario}>
               <label>
-                Nombre completo *
+                Nombre *
                 <input
                   type="text"
                   placeholder="Ingresa tu nombre"
@@ -544,6 +655,22 @@ const finalizarCompra = () => {
                     setNuevoUsuario({
                       ...nuevoUsuario,
                       nombre: e.target.value,
+                    })
+                  }
+                  required
+                />
+              </label>
+
+              <label>
+                Apellido *
+                <input
+                  type="text"
+                  placeholder="Ingresa tu apellido"
+                  value={nuevoUsuario.apellido}
+                  onChange={(e) =>
+                    setNuevoUsuario({
+                      ...nuevoUsuario,
+                      apellido: e.target.value,
                     })
                   }
                   required
@@ -567,6 +694,23 @@ const finalizarCompra = () => {
               </label>
 
               <label>
+                Tipo de cuenta *
+                <select
+                  value={nuevoUsuario.tipoUsuario}
+                  onChange={(e) =>
+                    setNuevoUsuario({
+                      ...nuevoUsuario,
+                      tipoUsuario: e.target.value,
+                    })
+                  }
+                  required
+                >
+                  <option value="ARTISTA">Artista</option>
+                  <option value="COMPRADOR">Comprador</option>
+                </select>
+              </label>
+
+              <label>
                 Contraseña *
                 <input
                   type="password"
@@ -576,6 +720,22 @@ const finalizarCompra = () => {
                     setNuevoUsuario({
                       ...nuevoUsuario,
                       password: e.target.value,
+                    })
+                  }
+                  required
+                />
+              </label>
+
+              <label>
+                Confirmar contraseña *
+                <input
+                  type="password"
+                  placeholder="Repite tu contraseña"
+                  value={nuevoUsuario.confirmarPassword}
+                  onChange={(e) =>
+                    setNuevoUsuario({
+                      ...nuevoUsuario,
+                      confirmarPassword: e.target.value,
                     })
                   }
                   required
@@ -598,6 +758,7 @@ const finalizarCompra = () => {
                 Crear cuenta
               </button>
             </form>
+
 
             <small className="register-note">
               CREA MARKET · Prototipo académico
@@ -1209,12 +1370,8 @@ const finalizarCompra = () => {
         </div>
       )}
 
-
-
-
     </div>
+  );
+}
 
-
-  )
-};
 export default App;
